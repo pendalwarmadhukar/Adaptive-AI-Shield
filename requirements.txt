@@ -1,0 +1,2 @@
+gradio==6.32.0
+# CPU-only demonstration: no Spaces GPU SDK, PyTorch, CUDA, or model weights.

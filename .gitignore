@@ -1,0 +1,16 @@
+.venv/
+.hf-skills/
+__pycache__/
+.gradio/
+.env
+*.log
+.venv/
+.env
+.env.*
+__pycache__/
+*.pyc
+*.log
+*.safetensors
+*.bin
+*.pem
+*.key
