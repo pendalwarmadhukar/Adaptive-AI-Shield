@@ -229,9 +229,12 @@ No inference provider, paid hardware, or paid storage is used.
     return demo
 
 
-if __name__ == "__main__":
-    import sys
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
-    build_app().queue(max_size=32).launch(theme=THEME, css=CSS, mcp_server=False, max_file_size="1mb", server_name="0.0.0.0" if HOSTED else "127.0.0.1", share=False)
+build_app().queue(max_size=32).launch(
+    theme=THEME,
+    css=CSS,
+    mcp_server=False,
+    max_file_size="1mb",
+    server_name="0.0.0.0",
+    server_port=int(os.environ.get("PORT", "7860")),
+    share=False
+)
