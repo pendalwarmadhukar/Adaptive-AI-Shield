@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Access Controls</title>
+<style nonce="__NONCE__">
+*{box-sizing:border-box}
+body{margin:0;background:transparent;color:#e6f2ff;font:13px/1.45 Inter,ui-sans-serif,system-ui,sans-serif}
+.panel{padding:14px 16px;background:#111D30;border:1px solid #1E324D;border-radius:12px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.title-wrap{display:flex;align-items:center;gap:8px}
+.shield-dot{width:8px;height:8px;border-radius:50%;background:#F59E0B;box-shadow:0 0 8px rgba(245,158,11,.45);flex-shrink:0}
+.shield-dot.active{background:#22C55E;box-shadow:0 0 8px rgba(34,197,94,.5)}
+.shield-dot.expired{background:#EF4444;box-shadow:0 0 8px rgba(239,68,68,.5)}
+h2{font-size:13px;margin:0;font-weight:650;color:#F1F5F9;letter-spacing:.2px}
+.badge{color:#FCD34D;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;white-space:nowrap}
+.badge.active{color:#6EE7B7;background:rgba(34,197,94,.14);border-color:rgba(34,197,94,.35)}
+.badge.expired{color:#FCA5A5;background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.35)}
+form{display:flex;flex-direction:column;gap:8px;margin:0 0 8px}
+label{display:block;font-size:11px;font-weight:500;color:#94A3B8}
+.pw-wrap{position:relative;display:flex;align-items:center;margin-top:4px}
+input{display:block;width:100%;background:#080F1E;border:1px solid #263B59;border-radius:8px;padding:8px 36px 8px 10px;color:#F8FAFC;font:13px Inter,ui-sans-serif,system-ui,sans-serif;transition:border-color .15s}
+input:focus{border-color:#14B8A6;outline:none;box-shadow:0 0 0 2px rgba(20,184,166,.22)}
+input:disabled{opacity:.5;cursor:not-allowed}
+.toggle-pw{position:absolute;right:6px;background:transparent;border:0;color:#94A3B8;padding:4px 6px;cursor:pointer;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:11px}
+.toggle-pw:hover:not(:disabled){color:#E2E8F0;background:rgba(148,163,184,.12)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button.act{padding:8px 12px;border-radius:8px;border:1px solid #2A405E;background:#192A44;color:#E2E8F0;cursor:pointer;font-size:12px;font-weight:650;transition:background .15s,border-color .15s,transform .1s}
+button.act:hover:not(:disabled){background:#223759}
+#signin{background:#14B8A6;color:#042420;border-color:#14B8A6}
+#signin:hover:not(:disabled){background:#2DD4BF;border-color:#2DD4BF}
+#signout{border-color:#3B2938;background:#241824;color:#FCA5A5}
+#signout:hover:not(:disabled){background:#331F30}
+button:disabled{opacity:.42;cursor:not-allowed}
+button:focus-visible{outline:2px solid #38BDF8;outline-offset:2px}
+#message{margin:0;min-height:18px;color:#94A3B8;font-size:11px;line-height:1.4}
+#message.error{color:#FCA5A5}
+#message.ok{color:#6EE7B7}
+.meta{margin-top:6px;padding-top:6px;border-top:1px solid #1E324D;display:flex;justify-content:space-between;font-size:10.5px;color:#64748B}
+</style></head><body><section class="panel" aria-label="AI authentication">
+<div class="top"><div class="title-wrap"><span id="dot" class="shield-dot"></span><h2>Real AI Access</h2></div><span id="state" class="badge">Locked</span></div>
+<form id="auth" method="post" action="/ai/login">
+<label for="password">Access password
+<div class="pw-wrap">
+<input id="password" name="password" type="password" placeholder="Enter AI access password" required maxlength="1024" autocomplete="off">
+<button id="togglePw" class="toggle-pw" type="button" aria-label="Show password" title="Show password">
+<svg id="eyeIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+</button>
+</div>
+</label>
+<div class="actions"><button id="signin" class="act" type="submit">Sign In</button><button id="signout" class="act" type="button" disabled>Sign Out</button></div>
+</form>
+<p id="message" role="status" aria-live="polite">Demo Mode is public. Sign in to unlock Real AI Mode.</p>
+<div class="meta"><span id="expiry">Session: Not active</span><span id="quota">5/min · 100/day</span></div>
+</section><script nonce="__NONCE__">
+const form=document.getElementById('auth'), password=document.getElementById('password');
+const togglePw=document.getElementById('togglePw');
+const signin=document.getElementById('signin'), signout=document.getElementById('signout');
+const badge=document.getElementById('state'), dot=document.getElementById('dot'), message=document.getElementById('message');
+const expiry=document.getElementById('expiry'), quota=document.getElementById('quota');
+let busy=false, stickyError=false;
+function say(text,kind=''){
+ message.textContent=text;
+ message.classList.toggle('error',kind==='error');
+ message.classList.toggle('ok',kind==='ok');
+}
+togglePw.addEventListener('click',()=>{
+ const show=password.type==='password';
+ password.type=show?'text':'password';
+ togglePw.setAttribute('aria-label',show?'Hide password':'Show password');
+ togglePw.setAttribute('title',show?'Hide password':'Show password');
+});
+async function refresh(){
+ try{
+  const response=await fetch('/ai/status',{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok)throw Error();
+  const info=await response.json();
+  const was=sessionStorage.getItem('shieldHadSession')==='yes';
+  const state=info.authenticated?'Authenticated':(was?'Session Expired':info.state);
+  const isExpired=!info.authenticated && state==='Session Expired';
+  badge.textContent=state;
+  badge.classList.toggle('active',info.authenticated);
+  badge.classList.toggle('expired',isExpired);
+  dot.classList.toggle('active',info.authenticated);
+  dot.classList.toggle('expired',isExpired);
+  signout.disabled=busy||!info.authenticated;
+  signin.disabled=busy||info.authenticated;
+  password.disabled=busy||info.authenticated;
+  togglePw.disabled=busy||info.authenticated;
+  if(info.authenticated){
+   sessionStorage.setItem('shieldHadSession','yes');
+   stickyError=false;
+   const mins=Math.max(1,Math.ceil(info.expires_in/60));
+   expiry.textContent=`Expires in ${mins} min`;
+   quota.textContent=`${info.minute_remaining}/5 min · ${info.daily_remaining}/100 day`;
+   say('Authenticated. Real AI Mode is unlocked.','ok');
+  }else{
+   expiry.textContent=isExpired?'Session: Expired':'Session: Locked';
+   quota.textContent='Demo Mode public';
+   if(!stickyError){
+    say(isExpired?'Your session expired. Sign in again; Demo Mode remains available.':'Demo Mode is public. Sign in to unlock Real AI Mode.');
+   }
+  }
+ }catch{say('Cannot reach the access service. Please retry.','error');}
+}
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(busy||!password.value)return;
+ busy=true;signin.disabled=true;stickyError=false;
+ const body=new URLSearchParams({password:password.value});
+ password.value='';password.type='password';
+ say('Verifying access…');
+ try{
+  const response=await fetch('/ai/login',{method:'POST',credentials:'same-origin',headers:{'Accept':'application/json'},body});
+  const info=await response.json();
+  if(!response.ok){stickyError=true;say(info.message||'Sign-in failed. Please retry.','error');}
+ }catch{stickyError=true;say('Sign-in could not reach the server. Please retry.','error');}
+ finally{body.delete('password');busy=false;await refresh();}
+});
+signout.addEventListener('click',async()=>{
+ if(busy)return;busy=true;signout.disabled=true;
+ try{
+  const response=await fetch('/ai/logout',{method:'POST',credentials:'same-origin',headers:{'Accept':'application/json'}});
+  if(!response.ok)throw Error();
+  sessionStorage.removeItem('shieldHadSession');stickyError=false;password.value='';
+ }catch{stickyError=true;say('Sign-out failed. Retry to revoke your session.','error');}
+ finally{busy=false;await refresh();}
+});
+refresh();setInterval(()=>{if(!busy)refresh();},3000);
+</script></body></html>

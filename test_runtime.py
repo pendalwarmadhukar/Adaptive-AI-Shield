@@ -49,10 +49,10 @@ def main():
         assert "DEMONSTRATION RESULT" in result[0]
         assert len(result[2]["data"]) == i, result
     print("PASS: five categories, all four risks, three actions, session accumulation")
-    pasted = "\n".join(row[0] for row in CASES)
+    pasted = "\n".join(row[0] for row in CASES[:5])
     result = client.predict(pasted, None, api_name="/scan_batch")
-    assert len(result[0]["data"]) == 6
-    assert len(result[1]["data"]) == 12
+    assert len(result[0]["data"]) == 5
+    assert len(result[1]["data"]) == 11
     print("PASS: pasted batch and cumulative history")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "prompts.csv"
@@ -63,7 +63,7 @@ def main():
             writer.writerows([[p] for p in prompts])
         result = client.predict("", handle_file(path), api_name="/scan_batch")
         assert len(result[0]["data"]) == 3
-        assert len(result[1]["data"]) == 15
+        assert len(result[1]["data"]) == 14
         assert result[0]["data"][0][1] == prompts[0]
     print("PASS: uploaded CSV, multiline/quoted cells and history")
     other = Client(BASE_URL, verbose=False)
@@ -96,13 +96,9 @@ def main():
     after_clear = ui_event(session, ids["scan"], ["Hello", None, "Demo Mode"])
     assert len(after_clear[3]["data"]) == 1
     print("PASS: export button queue events, actual CSV/JSON HTTP downloads, clear-history button")
-    for text, file in [("", None), ("x\n" * 51, None), ("x" * 8001, None)]:
-        try:
-            client.predict(text, file, api_name="/scan_batch")
-        except Exception:
-            pass
-        else:
-            raise AssertionError("Invalid batch was accepted")
+    for text, file in [("", None), ("x\n" * 6, None), ("x" * 2001, None)]:
+        rejected = client.predict(text, file, api_name="/scan_batch")
+        assert rejected[0]["data"][0][7] == "error", rejected
     print("PASS: empty, oversized and overlong batch rejection")
 
 

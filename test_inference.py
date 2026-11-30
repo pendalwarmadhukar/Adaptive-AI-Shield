@@ -82,6 +82,11 @@ class PolicyTests(unittest.TestCase):
 
 class IntegrationTests(unittest.TestCase):
     def setUp(self):
+        # These tests isolate inference behavior; test_security exercises real access controls.
+        for target in ("inference.require_session", "inference.reserve_ai_request"):
+            guard = patch(target)
+            guard.start()
+            self.addCleanup(guard.stop)
         self.env = patch.dict(os.environ, {"ADAPTION_API_KEY": "unit-test-placeholder"})
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -237,8 +242,9 @@ class IntegrationTests(unittest.TestCase):
         result = app.scan_batch("Hello\nSecond", None, [], ai.AI_MODE)
         self.assertEqual([r["status"] for r in result[1]], ["success", "error"])
         request.reset_mock()
-        with self.assertRaises(Exception):
-            app.scan_batch("Hello\n" + "x"*8001, None, [], ai.AI_MODE)
+        rejected = app.scan_batch("Hello\n" + "x"*2001, None, [], ai.AI_MODE)
+        self.assertEqual(rejected[0][0][7], "error")
+        self.assertEqual(rejected[1], [])
         request.assert_not_called()
 
     def test_exports_history_and_html(self):

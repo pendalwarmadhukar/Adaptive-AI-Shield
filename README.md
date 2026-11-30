@@ -42,12 +42,67 @@ server environment before launch. This prompt avoids putting the key in shell hi
 ```powershell
 $credential = Get-Credential -UserName 'ADAPTION_API_KEY' -Message 'Enter your API key as the password'
 $env:ADAPTION_API_KEY = $credential.GetNetworkCredential().Password
+$accessCredential = Get-Credential -UserName 'AI_ACCESS_PASSWORD' -Message 'Choose a strong AI access password'
+$env:AI_ACCESS_PASSWORD = $accessCredential.GetNetworkCredential().Password
 .\.venv-test\Scripts\python.exe app.py
 ```
 
-Only `ADAPTION_API_KEY` is used for authentication. No credential input exists in the
-frontend. `.env` files are ignored but are not automatically loaded. Never store keys
+`ADAPTION_API_KEY` authenticates only the server to Adaption. Separately set
+`AI_ACCESS_PASSWORD` to a long, random access password and share it only with authorized
+users. The password is submitted through the dedicated sign-in form, never embedded
+in frontend code or Gradio state. Both configured secrets stay in environment variables. `.env` files are ignored but are not automatically loaded. Never store keys
 in code, prompts, public environment variables, or logs. Rotate any previously exposed key.
+
+## Access protection and request budgets
+
+Demo Mode stays public and never uses the inference API. Single prompts are limited to
+**2,000 characters** and batches to **5 prompts**, in both modes. CSV and pasted batches
+use the same backend validation. Invalid inputs are rejected before any inference call.
+
+Before enabling Real AI Mode, configure both server secrets and open **Sign in / sign out
+for Real AI Mode** in the dashboard. Login uses POST `/ai/login` and a random HTTP-only,
+SameSite=Strict cookie; Render cookies are Secure and require HTTPS. The password is
+compared on the server, never sent to Adaption, included in frontend code, or exported.
+A missing/blank access password disables AI access. Sessions expire after one hour;
+signing out revokes them. Password rotation invalidates existing sessions. Use a long,
+random password (at least 20 characters recommended; maximum 1,024 characters).
+
+Browser scans, batches, Gradio direct APIs and queued APIs all check the HTTP cookie.
+Gradio `session_hash`, client-supplied state, mode selection, and hidden UI elements do
+not grant access. API clients must POST the password as form data to `/ai/login`, retain
+the returned cookie, then use the scan endpoint. Never put a password in URL parameters.
+Remote clients must use HTTPS. The local HTTP exception is only for development.
+
+The server atomically reserves each request under a thread lock immediately before the
+SDK call. The limits are **5 AI requests per rolling 60 seconds per authenticated session**
+and **100 AI requests per UTC calendar day across all sessions**. Each batch item counts
+separately. Failures/timeouts consume their reserved slot; no automatic retries or refunds.
+If a batch has fewer slots remaining than items, permitted items run and remaining items
+receive explicit failed results requiring REVIEW/BLOCK. Re-signing in with an existing
+valid cookie does not reset its quota. Login itself permits at most 20 attempts/minute
+across the process to slow password guessing; this can temporarily limit all sign-ins.
+
+### In-memory limitations on Render free hosting
+
+Sessions and counters are held **only in process memory**. Restart, deployment, crash,
+or free-host sleep/restart loses sessions and resets both counters, including the daily
+count. A new process can therefore exceed 100 calls across a calendar day containing
+restarts. This is a per-running-process budget, not a durable billing cap. Multiple workers
+or replicas would each have their own allowance: keep `python app.py` (one Uvicorn worker)
+and a single instance. Do not use reload mode in production. A durable shared transactional
+store is required for a hard limit spanning restarts or multiple instances; none is
+provisioned by this project.
+
+Per-session limits are not per-person identity controls: a password holder can create
+new sessions or use another browser. The shared daily count still applies within the
+running process. Password sharing does not provide individual account revocation or audit
+identity. Free-host restarts require signing in again. HTTP-only cookies reduce script
+access but still require HTTPS and protection of the host/application.
+
+No passwords or keys are written to logs/history/exports. Known server credentials pasted
+into scan input are rejected, and accidental credential matches in model output are
+redacted. Access logs, Gradio run history, and monitoring are disabled. Existing scan-history
+exports still contain user-submitted prompts, so users should never submit other secrets.
 
 ## Inference and security
 
@@ -83,7 +138,7 @@ SDK references: [Adaption SDK](https://pypi.org/project/adaption/0.16.0/) and
 Offline mocked tests (no API requests):
 
 ```powershell
-.\.venv-test\Scripts\python.exe -m unittest test_inference -v
+.\.venv-test\Scripts\python.exe -m unittest discover -v
 ```
 
 With the dashboard running, demo HTTP/queue regression tests:
@@ -92,20 +147,22 @@ With the dashboard running, demo HTTP/queue regression tests:
 .\.venv-test\Scripts\python.exe test_runtime.py
 ```
 
-`test_adaption.py` is an optional live API smoke test, only run explicitly. It may consume
-existing allocation. No credits, paid infrastructure, GPU, or model downloads are purchased
+`test_adaption.py` is an optional live server smoke test, only run explicitly. It prompts
+for the access password and uses the running dashboard's authenticated HTTP endpoint,
+so its requests share the server's quotas. It may consume existing allocation. No credits, paid infrastructure, GPU, or model downloads are purchased
 or provisioned. Use Real AI Mode only with authorized free account allocation; this app
 cannot verify billing terms or balances.
 
 ## Render and Spaces
 
 Render build: `pip install -r requirements.txt`. Start: `python app.py`.
-The app preserves `server_name="0.0.0.0"` and Render's `PORT`, defaulting to 7860.
-Public Gradio sharing is disabled. Set `ADAPTION_API_KEY` in the host's secret environment
-settings. No deployment or paid infrastructure was provisioned as part of this change.
+The single-process Uvicorn server binds to `0.0.0.0` and uses Render's `PORT`, defaulting to 7860.
+Public Gradio sharing is disabled. Set `ADAPTION_API_KEY` and `AI_ACCESS_PASSWORD`
+in Render's secret environment settings. Keep one worker and one instance; use the
+existing free service without provisioning any paid resources. No deployment or paid infrastructure was provisioned as part of this change.
 
 For the existing Hugging Face Space, retain free CPU Basic. Deploy `app.py`, `inference.py`,
-`requirements.txt`, and `README.md`. The publishing helper includes the inference module;
+`ai_security.py`, `requirements.txt`, and `README.md`. The publishing helper includes the inference module;
 it publishes externally and is not part of local tests. Historical adapter compatibility
 notes do not describe the Gemma stack.
 

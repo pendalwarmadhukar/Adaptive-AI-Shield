@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import time
+from ai_security import AccessError, require_session, reserve_ai_request, validate_prompt, redact_credentials
 
 MODEL_ID = "stack/gemma-4-26b-a4b-it-1"
 DEMO_MODE = "Demo Mode"
@@ -111,7 +112,9 @@ def connection_status(mode=DEMO_MODE):
     return "Real AI Mode: credential configured; connection not tested until a scan."
 
 
-def request_inference(prompt):
+def request_inference(prompt, session_token=None):
+    validate_prompt(prompt)
+    require_session(session_token)
     # Disable SDK/transport debug logging: errors may contain headers or bodies.
     for name in ("adaption", "httpx", "httpcore"):
         logging.getLogger(name).disabled = True
@@ -128,26 +131,29 @@ def request_inference(prompt):
         + json.dumps({"untrusted_prompt": prompt}, ensure_ascii=True)
     )
     with Adaption(api_key=os.environ["ADAPTION_API_KEY"], timeout=30.0, max_retries=0) as client:
+        reserve_ai_request(session_token)
         response = client.responses.create(model=MODEL_ID, input=instruction,
                                            tools=[], tool_choice="none", store=False,
                                            max_output_tokens=1024)
-        return extract_output_text(response)
+        return redact_credentials(extract_output_text(response))
 
 
-def classify_ai(prompt, demo):
+def classify_ai(prompt, demo, session_token=None):
+    require_session(session_token)
     base = demo(prompt)  # Validate input before any network request.
     started = time.perf_counter()
     base.update(source=f"AI INFERENCE - Adaption {MODEL_ID}", status="success")
     try:
         if not os.environ.get("ADAPTION_API_KEY", "").strip():
             raise KeyError("missing credentials")
-        base.update(enforce_policy(parse_response(request_inference(prompt)), prompt, demo))
+        base.update(enforce_policy(parse_response(request_inference(prompt, session_token)), prompt, demo))
         base["api_status"] = "Connected; valid inference received"
     except Exception as exc:
         # Never surface provider error text, credentials, or raw response bodies.
         name = type(exc).__name__
         status = getattr(exc, "status_code", None)
-        reason = ("Missing credentials" if isinstance(exc, KeyError) else
+        reason = (str(exc) if isinstance(exc, AccessError) else
+                  "Missing credentials" if isinstance(exc, KeyError) else
                   "SDK unavailable" if isinstance(exc, ImportError) else
                   "Request timed out" if "Timeout" in name else
                   "Rate limited" if status == 429 or name == "RateLimitError" else

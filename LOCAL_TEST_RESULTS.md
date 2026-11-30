@@ -1,3 +1,39 @@
+# Authentication and quota validation - 1 December 2026
+
+Current security implementation validation (supersedes earlier counts below):
+
+- `python -m unittest discover -v`: **34 tests passed**. Includes prior parsing/policy
+  tests plus authentication for single/batch/low-level calls, real direct and queued
+  HTTP routes with mocked inference, random cookie checks, login/logout, expired and
+  rotated credentials, login throttling, rolling-minute boundaries, UTC day rollover,
+  simultaneous session/global quota reservations, batch and timeout accounting,
+  5-row CSV limits, 2,000-character inputs, and credential-safe exports.
+- `python test_runtime.py` against the temporary server on port 7861: **all seven HTTP
+  regression groups passed**, covering public demo categories, pasted/CSV batches,
+  session isolation, history limits, exports, downloads, clearing, and invalid inputs.
+- `python -m pip check`: no broken requirements.
+- Python compilation of app, inference, ai_security and all test modules passed.
+- `git diff --check`: passed.
+
+The temporary runtime server had both AI environment credentials cleared. All unit-test
+inference was mocked, including SDK transport tests. No live/paid API requests, credit
+purchases, deployment, or infrastructure provisioning occurred. The manual live smoke
+script was not run; it now signs in through the dashboard server and shares its quotas.
+
+Render deployment, browser visual inspection, and live Adaption behavior remain
+unverified. Gradio emitted non-fatal event-loop and pandas deprecation warnings; denied
+HTTP requests generated expected fixed-message error traces without credential values.
+
+Operational limitation: counters/sessions are in one process's memory. Restarts reset
+both quotas and revoke sessions; multiple workers/replicas would multiply allowances.
+The daily quota is not a durable billing cap across restarts. See README setup and limits.
+
+Changed for this task: ai_security.py, app.py, inference.py, requirements.txt, README.md,
+test_security.py, test_inference.py, test_runtime.py, test_adaption.py, publish_space.py,
+and LOCAL_TEST_RESULTS.md. Existing unrelated files were left unchanged.
+
+---
+
 # Response extraction regression fix - 1 December 2026
 
 - Changed only `inference.py` and `test_inference.py` for this fix, plus this report.
