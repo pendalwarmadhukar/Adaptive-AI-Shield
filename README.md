@@ -7,108 +7,114 @@ sdk: gradio
 sdk_version: 6.32.0
 app_file: app.py
 python_version: "3.12"
-short_description: Prompt security dashboard with clearly labeled demo scans
+short_description: Prompt security dashboard with demo and Adaption AI modes
 ---
 
 # Adaptive AI Shield
 
-A responsive dark navy Gradio cybersecurity dashboard with single and batch scanning,
-session history, security explanations, and CSV/JSON export.
+Gradio cybersecurity dashboard with single/batch scanning, session history, and CSV/JSON exports.
 
-## Current release: DEMONSTRATION ONLY
+- **Demo Mode** (default): existing deterministic rules; no API calls or credentials.
+- **Real AI Mode**: Adaption inference using `stack/gemma-4-26b-a4b-it-1`.
+  This Gemma stack does **not** use the previously trained Llama adapter.
 
-Every result uses deterministic illustrative rules, **not the fine-tuned model**.
-The app explicitly reports the model as disconnected. No random confidence scores,
-silent model fallback, inference API calls, or paid resources are used.
-"Safe Prompt" means no demo rule matched, not a safety guarantee. Quoted attacks
-can trigger false positives; obfuscated attacks can be missed.
+Categories: Safe Prompt, Prompt Injection, Jailbreak Attempt, Sensitive Data Extraction,
+Malicious Instruction. Failed scans have an explicit error status and use **Scan Failed**
+unless local policy identifies a blocking threat.
 
-Categories: Safe Prompt, Prompt Injection, Jailbreak Attempt, Sensitive Data
-Extraction, Malicious Instruction. Policy: LOW/ALLOW, MEDIUM/REVIEW,
-HIGH/BLOCK, CRITICAL/BLOCK. This dashboard recommends actions; it does not enforce them.
+## Launch (PowerShell)
 
-## Model compatibility
-
-Adapter: https://huggingface.co/pendalwar/adaption_ai_prompt_threat_detection
-
-Inspected immutable revision: `05f55b4117b56995a8c8cc005a6c45f112abec51`.
-The adapter config declares PEFT LORA, CAUSAL_LM, rank 64, alpha 128, and base
-`meta-llama/Llama-4-Scout-17B-16E-Instruct`. Its config declares `llama4_text`,
-`Llama4ForCausalLM`, Transformers 5.13.0, transposed expert weights and NF4 training.
-The model card says 109B base parameters. BF16 weights alone are approximately
-218 GB; the theoretical 4-bit lower bound is 54.5 GB before unquantized tensors,
-adapter weights, metadata, activations and KV cache. A small CPU host cannot run it.
-
-**Metadata inspection is not actual inference verification.** No successful base
-load, adapter attachment or generation has been established for this release.
-The card's generic AutoModelForCausalLM example is not proof of compatibility:
-the official multimodal base and text-only adapter architecture, expert tensor
-layout and PEFT module names must be tested together. The card also does not
-publish the exact training system prompt or output label schema.
-
-Before enabling actual inference:
-
-1. Authenticate with a Hugging Face account that has accepted the gated base license.
-2. Use only available free GPU allocation; do not provision paid hardware.
-3. Inspect actual adapter tensor names/shapes against the pinned base revision,
-   especially transposed MoE expert projections. Select a compatible Transformers/PEFT
-   loader based on these checks; do not blindly merge the adapter.
-4. Load all base weights, attach the adapter with no missing/unexpected adapter
-   tensors, and complete actual generations on benign and adversarial inputs.
-5. Confirm the training prompt/label format and evaluate output parsing. Unknown
-   or malformed outputs must report an error or REVIEW, never default to Safe.
-6. Record library versions, hardware, immutable revisions and real output evidence.
-   Only then implement and enable a fine-tuned model mode.
-
-## Run locally
-
-Python 3.12 recommended:
-
-```bash
-python -m venv .venv
-# Activate the virtual environment for your shell.
-pip install -r requirements.txt
-python app.py
-```
-
-The existing `.venv` in this workspace contains the local dependencies. On Windows:
+Python 3.11+; 3.12 recommended for deployment.
 
 ```powershell
-.\.venv\Scripts\python.exe app.py
+py -3.11 -m venv .venv-test
+.\.venv-test\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv-test\Scripts\python.exe app.py
 ```
 
-Open http://127.0.0.1:7860. Local mode binds only to loopback and disables public
-sharing. It does not import Spaces, download model weights, or require a GPU.
-No GPU SDK is imported locally or on the Space. `install_local.py` is an
-optional machine-specific workaround for malformed proxy responses; it retains
-TLS and PyPI SHA-256 verification and installs the same requirements.
+If this Windows environment reports a certificate-chain error during installation,
+use `python -m pip install --use-feature=truststore -r requirements.txt` with the virtual
+environment Python to use Windows certificate trust. Do not disable TLS verification.
 
-With the app running, execute `.\.venv\Scripts\python.exe test_runtime.py` for
-the local API and export regression checks.
+Open http://127.0.0.1:7860. Demo Mode works without a key. For AI mode, set the
+server environment before launch. This prompt avoids putting the key in shell history:
 
-## Deployment policy
+```powershell
+$credential = Get-Credential -UserName 'ADAPTION_API_KEY' -Message 'Enter your API key as the password'
+$env:ADAPTION_API_KEY = $credential.GetNetworkCredential().Password
+.\.venv-test\Scripts\python.exe app.py
+```
 
-The owner approved the public Gradio Space `pendalwar/Adaptive-AI-Shield` on
-**free CPU Basic (`cpu-basic`) only**. Authenticate using `hf auth login` and
-verify eligibility. Do not activate GPU hardware, paid plans, inference endpoints,
-paid providers or paid buckets. If CPU Basic requires a new paid subscription,
-stop instead of subscribing or choosing different hardware.
+Only `ADAPTION_API_KEY` is used for authentication. No credential input exists in the
+frontend. `.env` files are ignored but are not automatically loaded. Never store keys
+in code, prompts, public environment variables, or logs. Rotate any previously exposed key.
 
-The app has no GPU handlers and does not request GPU allocation. Select
-`cpu-basic` explicitly; hardware is not configured via README metadata.
-Upload only `app.py`, `requirements.txt`, and
-`README.md`, never the virtual environment or credentials. Verify startup logs and
-single/batch/export behavior on the live Space after publication.
+## Inference and security
 
-## Secrets and privacy
+The SDK calls `client.responses.create(model=MODEL_ID, input=prompt)` with explicit
+`tools=[]`, `tool_choice="none"`, `store=False`, and `max_output_tokens=1024` safeguards.
+Submitted prompts are JSON-encoded untrusted data inside a classifier instruction.
+Neither prompts nor model-generated actions are executed.
 
-For future gated model access, store a read-scoped `HF_TOKEN` in **Space Settings →
-Secrets** and read it from the environment. Demo mode does not need a credential.
-Do not put tokens in code, README, public Variables, prompts, or chat.
+`response.output_text` must be a JSON object containing exactly `threat_category`,
+`risk_level`, `expected_action`, and `explanation`. Markdown JSON fences are accepted.
+Unknown values, duplicate keys, missing fields, and incomplete responses are rejected.
+Risk and action strings are trimmed and uppercased.
 
-History is held in per-session Gradio State (latest 200 records; one-hour TTL), not
-a global list or database. Export files have unique temporary paths and Gradio
-cache cleanup after one hour. Clearing history removes UI state and download links;
-previously downloaded or still-cached files are not revoked. Prompts are sent to
-the hosting server for scanning. Do not submit real secrets. CSV exports neutralize
-spreadsheet formula prefixes; JSON preserves exact prompts and result provenance.
+Final policy: LOW → ALLOW; MEDIUM → REVIEW; HIGH/CRITICAL → BLOCK. Non-safe AI categories
+have a HIGH minimum. Local rules can raise severity and override the model's action.
+Recognized instruction overrides and hidden system/developer prompt extraction are
+HIGH/CRITICAL and BLOCK, including when AI fails. Contradictory safe responses are rejected.
+These checks do not guarantee detection of every obfuscated attack. Quoted educational
+content can produce false positives. Actions remain advisory, not downstream enforcement.
+
+Requests have a 30-second SDK network timeout and no automatic retries. Missing keys,
+authentication errors, rate limits, connection failures, and malformed JSON produce explicit
+failed results requiring at least REVIEW. There is no silent demo fallback. Every record
+includes source, status, API status, and elapsed scan latency including parsing/policy.
+Configured credentials do not imply verified connectivity. Batch requests run sequentially;
+all rows are validated before API requests, and individual failures are preserved.
+
+SDK references: [Adaption SDK](https://pypi.org/project/adaption/0.16.0/) and
+[Responses API](https://docs.adaptionlabs.ai/api/python/resources/responses/methods/create).
+
+## Tests
+
+Offline mocked tests (no API requests):
+
+```powershell
+.\.venv-test\Scripts\python.exe -m unittest test_inference -v
+```
+
+With the dashboard running, demo HTTP/queue regression tests:
+
+```powershell
+.\.venv-test\Scripts\python.exe test_runtime.py
+```
+
+`test_adaption.py` is an optional live API smoke test, only run explicitly. It may consume
+existing allocation. No credits, paid infrastructure, GPU, or model downloads are purchased
+or provisioned. Use Real AI Mode only with authorized free account allocation; this app
+cannot verify billing terms or balances.
+
+## Render and Spaces
+
+Render build: `pip install -r requirements.txt`. Start: `python app.py`.
+The app preserves `server_name="0.0.0.0"` and Render's `PORT`, defaulting to 7860.
+Public Gradio sharing is disabled. Set `ADAPTION_API_KEY` in the host's secret environment
+settings. No deployment or paid infrastructure was provisioned as part of this change.
+
+For the existing Hugging Face Space, retain free CPU Basic. Deploy `app.py`, `inference.py`,
+`requirements.txt`, and `README.md`. The publishing helper includes the inference module;
+it publishes externally and is not part of local tests. Historical adapter compatibility
+notes do not describe the Gemma stack.
+
+## Privacy and exports
+
+Prompts reach the dashboard host in both modes, and Adaption in Real AI Mode. Never scan
+real secrets. The API key is not included in prompts or frontend results. SDK and transport
+debug logging are disabled; provider exception bodies are never surfaced or logged.
+
+History is session-isolated (200 records, one-hour TTL). CSV neutralizes spreadsheet formula
+prefixes; JSON preserves prompts and result provenance. Export cache expires after one hour.
+Clearing history removes UI state and links, not previously downloaded files.

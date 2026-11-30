@@ -1,2 +1,3 @@
 gradio==6.32.0
-# CPU-only demonstration: no Spaces GPU SDK, PyTorch, CUDA, or model weights.
+adaption==0.16.0
+# CPU host; inference is remote. No PyTorch, CUDA, or local model weights.

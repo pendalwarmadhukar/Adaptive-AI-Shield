@@ -14,3 +14,11 @@ __pycache__/
 *.bin
 *.pem
 *.key
+
+# Added by ggshield
+.cache_ggshield
+.venv-test/
+.pytest_cache/
+.coverage
+htmlcov/
+shield-history.*
