@@ -15,8 +15,9 @@ short_description: Prompt security dashboard with demo and Adaption AI modes
 Gradio cybersecurity dashboard with single/batch scanning, session history, and CSV/JSON exports.
 
 - **Demo Mode** (default): existing deterministic rules; no API calls or credentials.
-- **Real AI Mode**: Adaption inference using `stack/gemma-4-26b-a4b-it-1`.
-  This Gemma stack does **not** use the previously trained Llama adapter.
+- **Real AI Mode**: Adaption inference using `stack/gemma-4-26b-a4b-it-1` with all tools disabled (`tools=[]`, `tool_choice="none"`).
+- **RAG-Assisted AI Mode**: Adaption inference using `stack/gemma-4-26b-a4b-it-1` with selective `file_search` restricted strictly to the approved `ai_prompt_threat_detection` dataset (`62686672-2b83-462f-99c1-6c9fb2ec8b70`, 6,459 entries; override via `ADAPTION_RAG_DATASET_ID`).
+  This Gemma stack does **not** use the previously trained Llama adapter, and RAG provides retrieval-augmented context only (not fine-tuning). Reference records combine API search hits and citations and may refer to overlapping or duplicate underlying entries.
 
 Categories: Safe Prompt, Prompt Injection, Jailbreak Attempt, Sensitive Data Extraction,
 Malicious Instruction. Failed scans have an explicit error status and use **Scan Failed**

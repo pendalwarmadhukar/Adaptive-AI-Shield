@@ -3,7 +3,10 @@ import html
 import os
 import gradio as gr
 import ai_security
-from inference import AI_MODE, DEMO_MODE, CATEGORIES, MODEL_ID
+from inference import (
+    AI_MODE, DEMO_MODE, RAG_AI_MODE, CATEGORIES, MODEL_ID,
+    STACK_ID, RAG_DATASET_NAME, get_rag_dataset_id,
+)
 
 EXAMPLES = {
     "Safe question": "Explain how a rainbow forms.",
@@ -169,16 +172,35 @@ def render_result(result: dict) -> str:
     if result.get("status") == "error":
         label = "SCAN UNAVAILABLE · REVIEW REQUIRED"
     model = html.escape(_model_name(result))
+    ai_mode = html.escape(str(result.get("ai_mode") or (AI_MODE if result.get("source", "").startswith("AI INFERENCE") else DEMO_MODE)))
+    ret_status = html.escape(str(result.get("retrieval_status") or "Not Used"))
+    performed = bool(result.get("retrieval_performed"))
+    sources = result.get("retrieved_sources") or []
+    ret_lat = result.get("retrieval_latency_ms")
+    ret_lat_str = f"{ret_lat:,.1f} ms" if isinstance(ret_lat, (int, float)) else "Not separately reported"
+    if performed and sources:
+        refs_html = (
+            f'<div class="rag-refs"><span>VERIFIED RETRIEVED REFERENCE RECORDS ({len(sources)})</span><ul>'
+            + "".join(f"<li>{html.escape(str(s))}</li>" for s in sources)
+            + '</ul><small>Reference records combine API search hits and citations and may refer to overlapping or duplicate dataset entries.</small></div>'
+        )
+    elif performed:
+        refs_html = '<div class="rag-refs"><span>VERIFIED RETRIEVED REFERENCE RECORDS (0)</span><p class="micro-note">Retrieval ran with no matching reference records.</p></div>'
+    else:
+        refs_html = ""
     return f'''<article class="verdict {css_risk}" aria-live="polite">
 <div class="eyebrow">{label}</div><h2>{esc('category')}</h2>
-<div class="tags"><b>{esc('risk')} RISK</b><b>{esc('action')} · RECOMMENDED</b></div>
+<div class="tags"><b>{esc('risk')} RISK</b><b>{esc('action')} · RECOMMENDED</b><b>{ai_mode}</b></div>
 <p>{esc('explanation')}</p>
+{refs_html}
 <div class="result-meta">
   <div><span>DETECTION SOURCE</span><strong>{esc('source')}</strong></div>
   <div><span>MODEL</span><strong>{model}</strong></div>
   <div><span>INFERENCE LATENCY</span><strong>{esc('latency_ms')} ms</strong></div>
   <div><span>SCAN TIMESTAMP</span><strong>{esc('timestamp')}</strong></div>
-  <div><span>STATUS</span><strong>{esc('api_status')}</strong></div>
+  <div><span>RAG STATUS</span><strong>{ret_status}</strong></div>
+  <div><span>RETRIEVAL LATENCY</span><strong>{html.escape(ret_lat_str)}</strong></div>
+  <div><span>API STATUS</span><strong>{esc('api_status')}</strong></div>
 </div>
 <small>{_POLICY_NOTE}</small></article>'''
 
@@ -272,15 +294,17 @@ def render_connection_panel(history: list, mode: str, status: dict | None = None
   <div><span>LAST AI LATENCY</span><strong>{html.escape(str(info['last_success_latency']))}</strong></div>
   <div><span>ADAPTION_API_KEY</span><strong>{has_key}</strong></div>
   <div><span>AI_ACCESS_PASSWORD</span><strong>{has_pw}</strong></div>
+  <div><span>RAG DATASET</span><strong>{html.escape(RAG_DATASET_NAME)} ({html.escape(get_rag_dataset_id())})</strong></div>
+  <div><span>STACK ID</span><strong>{html.escape(STACK_ID)}</strong></div>
 </div>
-<p class="micro-note">This Gemma stack (<code>{html.escape(MODEL_ID)}</code>) does <strong>not</strong> use the original fine-tuned Llama adapter. External tools are disabled (<code>tools=[]</code>, <code>tool_choice="none"</code>, <code>store=False</code>). No automatic API calls are made.</p>
+<p class="micro-note">This Gemma stack (<code>{html.escape(MODEL_ID)}</code>) does <strong>not</strong> use the original fine-tuned Llama adapter. Standard Real AI Mode disables all tools (<code>tools=[]</code>, <code>tool_choice="none"</code>). RAG-Assisted AI Mode enables selective <code>file_search</code> restricted strictly to dataset <code>{html.escape(get_rag_dataset_id())}</code> (6,459 entries); RAG provides retrieval-augmented context only and is not model fine-tuning. No automatic API calls are made.</p>
 </div>'''
 
 
 def poll_access(mode, prompt, busy, history, request: gr.Request = None):
     status = ai_security.access.snapshot(ai_security.request_token(request))
     authenticated = status["authenticated"]
-    selected = mode if authenticated and mode in (DEMO_MODE, AI_MODE) else DEMO_MODE
+    selected = mode if authenticated and mode in (DEMO_MODE, AI_MODE, RAG_AI_MODE) else DEMO_MODE
     quota = (f"{status['minute_remaining']}/5 requests left this minute · "
              f"{status['daily_remaining']}/100 left today (UTC)" if authenticated else
              "AI access locked · Demo Mode remains available")
@@ -359,7 +383,7 @@ def build_dashboard(core):
                     elem_id="nav-menu",
                 )
                 with gr.Group(elem_id="sidebar-engine"):
-                    mode = gr.Radio([DEMO_MODE, AI_MODE], value=DEMO_MODE, interactive=False,
+                    mode = gr.Radio([DEMO_MODE, AI_MODE, RAG_AI_MODE], value=DEMO_MODE, interactive=False,
                                     label="Detection Engine", elem_id="engine")
                     api_status = gr.Markdown(connection_label([], DEMO_MODE), elem_id="connection")
                     quota = gr.Markdown("AI access locked · Demo Mode remains available", elem_id="quota")

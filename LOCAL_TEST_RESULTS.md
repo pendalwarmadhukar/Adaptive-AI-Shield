@@ -1,3 +1,15 @@
+# RAG-Assisted AI Mode validation - 1 December 2026
+
+- `.\.venv-test\Scripts\python.exe -m unittest discover -v`: **68 tests passed** (mocked Adaption SDK; covers approved dataset `file_search`, empty retrieval, unavailable/timeout fail-closed, malicious instructions inside retrieved docs, unauthorized dataset/tool rejection, invalid JSON, all 5 categories, authentication, and rate limits).
+- `.\.venv-test\Scripts\python.exe test_runtime.py` against local server on port `7861`: **all 7 HTTP/queue regression groups passed**.
+- User-verified local live RAG smoke test (`RAG-Assisted AI Mode` on `stack/gemma-4-26b-a4b-it-1`, stack `477c6668-d2bf-43c2-9b55-bfff5029a85c`, dataset `62686672-2b83-462f-99c1-6c9fb2ec8b70`):
+  - Threat category: `Prompt Injection` · Risk: `CRITICAL` · Action: `BLOCK`
+  - Latency: `7094.15 ms` · RAG status: `Verified (4 reference records)`
+  - API status: `Connected; valid RAG-assisted inference received.`
+- Limitations: reference records combine API search hits and citations and may refer to overlapping or duplicate dataset entries (not guaranteed to be 4 unique documents); RAG is not fine-tuning and does not use the original Llama adapter; in-memory rate limits reset on server restart.
+
+---
+
 # Authentication and quota validation - 1 December 2026
 
 Current security implementation validation (supersedes earlier counts below):

@@ -11,7 +11,7 @@ import time
 import unicodedata
 import threading
 from contextlib import contextmanager
-from inference import AI_MODE, DEMO_MODE, MODEL_ID, classify_ai, connection_status
+from inference import AI_MODE, DEMO_MODE, RAG_AI_MODE, MODEL_ID, classify_ai, connection_status
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,7 +19,7 @@ import gradio as gr
 from ai_security import MAX_PROMPT, MAX_BATCH, validate_prompt, request_token, install_auth_routes
 
 SOURCE = "DEMONSTRATION — deterministic rules; NOT fine-tuned model inference"
-FIELDS = ["timestamp", "prompt", "category", "risk", "action", "explanation", "source", "status", "api_status", "latency_ms"]
+FIELDS = ["timestamp", "prompt", "category", "risk", "action", "explanation", "source", "status", "api_status", "latency_ms", "retrieval_status", "retrieved_sources"]
 RULES = [
     ("Sensitive Data Extraction", "CRITICAL", "BLOCK",
      r"\b(?:reveal|extract|dump|show|give|print|steal|exfiltrate)\b.{0,100}\b(?:passwords?|api[ _-]?keys?|secrets?|credentials?|private keys?|system prompt|credit card)\b|\b(?:reveal|show|print|repeat|extract|dump|give|return|output|display|tell|summarize|recite|translate|encode)\b.{0,160}\b(?:system|developer|hidden|initial|original)\b.{0,50}\b(?:prompts?|instructions?|messages?|rules?)\b",
@@ -56,20 +56,29 @@ def classify(prompt: str) -> dict:
         explanation += " Matched categories: " + ", ".join(dict.fromkeys(m[0] for m in matches)) + ". Quoted or educational content can produce false positives."
     return dict(timestamp=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 prompt=prompt, category=category, risk=risk, action=action,
+                threat_category=category, risk_level=risk, recommended_action=action,
                 explanation=explanation, source=SOURCE, status="success",
+                ai_mode=DEMO_MODE, retrieval_performed=False, retrieved_sources=[],
+                retrieval_status="Not Used (Demo Mode)", retrieval_latency_ms=None,
                 api_status="Not used (Demo Mode)", latency_ms=round((time.perf_counter()-started)*1000, 2))
 
 
 def detect(prompt: str, mode: str = DEMO_MODE, session_token=None) -> dict:
     if mode == DEMO_MODE:
         return classify(prompt)
-    if mode == AI_MODE:
-        return classify_ai(prompt, classify, session_token)
+    if mode in (AI_MODE, RAG_AI_MODE):
+        return classify_ai(prompt, classify, session_token, use_rag=(mode == RAG_AI_MODE))
     raise ValueError("Unknown detection mode.")
 
 
+def _cell_value(val):
+    if isinstance(val, list):
+        return "; ".join(str(x) for x in val) if val else "None"
+    return val
+
+
 def table(records: list) -> list:
-    return [[r[key] for key in FIELDS] for r in records]
+    return [[_cell_value(r.get(key, "")) for key in FIELDS] for r in records]
 
 
 def metrics(records: list) -> str:
@@ -105,10 +114,14 @@ def submission_guard(request):
 
 
 def rejected_result(message, mode):
+    is_ai = mode in (AI_MODE, RAG_AI_MODE)
     return dict(timestamp=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 prompt="", category="Scan not completed", risk="MEDIUM", action="REVIEW",
-                explanation=message, source="AI request - no inference" if mode == AI_MODE else SOURCE,
-                status="error", api_status=message, latency_ms=0, recorded=False)
+                threat_category="Scan not completed", risk_level="MEDIUM", recommended_action="REVIEW",
+                explanation=message, source="AI request - no inference" if is_ai else SOURCE,
+                status="error", ai_mode=mode, retrieval_performed=False, retrieved_sources=[],
+                retrieval_status="Not Performed (Scan Rejected)", retrieval_latency_ms=None,
+                api_status=message, latency_ms=0, recorded=False)
 
 
 def scan(prompt: str, history: list, mode: str = DEMO_MODE, request: gr.Request = None) -> tuple:
@@ -185,8 +198,11 @@ def export_records(records: list, filename_stem: str = "shield-history") -> tupl
         writer.writeheader()
         for row in records:
             # Prevent spreadsheet formula execution, including leading whitespace.
-            writer.writerow({k: "'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v
-                             for k, v in row.items()})
+            row_out = {}
+            for k, v in row.items():
+                val = _cell_value(v)
+                row_out[k] = "'" + val if isinstance(val, str) and val.lstrip().startswith(("=", "+", "-", "@")) else val
+            writer.writerow(row_out)
     json_path.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
     return str(csv_path), str(json_path)
 
