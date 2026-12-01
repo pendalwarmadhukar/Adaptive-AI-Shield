@@ -234,6 +234,16 @@ class HTTPTests(unittest.TestCase):
             denied = client.post("/gradio_api/api/scan", json={"data": ["Hello", None, inference.AI_MODE]})
             self.assertEqual(denied.json()["data"][1]["status"], "error")
 
+    def test_security_headers_present_without_breaking_routes(self):
+        with TestClient(app.create_server(), base_url="https://testserver") as client:
+            for path in ("/", "/ai/panel", "/ai/status", "/ai/login"):
+                resp = client.get(path)
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.headers.get("x-content-type-options"), "nosniff")
+                self.assertEqual(resp.headers.get("referrer-policy"), "strict-origin-when-cross-origin")
+            self.assertIn("default-src 'none'", client.get("/ai/panel").headers.get("content-security-policy", ""))
+            self.assertEqual(client.get("/ai/status").headers.get("cache-control"), "no-store")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -236,8 +236,16 @@ def build_app() -> gr.Blocks:
 
 
 def create_server():
-    from fastapi import FastAPI
+    from fastapi import FastAPI, Request
     server = FastAPI()
+
+    @server.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
+
     install_auth_routes(server)
     return gr.mount_gradio_app(server, build_app().queue(max_size=32), path="/",
                               theme=THEME, css=CSS, mcp_server=False,
