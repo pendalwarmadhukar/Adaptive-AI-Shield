@@ -14,6 +14,9 @@ def load_environment():
         if line.strip() and not line.startswith("#"):
             key, value = line.split("=", 1)
             os.environ[key] = value
+    admin_path = ROOT / ".shield-secrets" / "gateway_admin_key"
+    if admin_path.exists():
+        os.environ.setdefault("SHIELD_GATEWAY_ADMIN_KEY", admin_path.read_text().strip())
 
 
 def initialize():
@@ -41,14 +44,25 @@ if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else "help"
     if command == "init":
         initialize()
-    elif command in ("migrate", "run", "integration"):
+    elif command == "gateway-init":
+        path = ROOT / ".shield-secrets" / "gateway_admin_key"
+        if path.exists():
+            raise SystemExit("Existing gateway administrator secret preserved.")
+        path.write_text(secrets.token_urlsafe(48), encoding="utf-8")
+        print("Created ignored local gateway administrator secret. No credential displayed.")
+    elif command in ("migrate", "run", "run-mock", "integration", "gateway-tests"):
         load_environment()
+        if command == "run-mock":
+            os.environ["SHIELD_GATEWAY_PROVIDER"] = "mock"
+            os.environ["SHIELD_ENABLE_LIVE_GATEWAY"] = "0"
         if command == "migrate":
             args = ["-m", "alembic", "upgrade", "head"]
         elif command == "integration":
             args = ["-m", "unittest", "-v", "test_database"]
+        elif command == "gateway-tests":
+            args = ["-m", "unittest", "-v", "test_gateway"]
         else:
             args = ["-m", "uvicorn", "app:create_server", "--factory", "--host", "127.0.0.1", "--port", "7860", "--no-access-log"]
         raise SystemExit(subprocess.call([sys.executable, *args], cwd=ROOT))
     else:
-        print("Usage: python shield_local.py init|migrate|run|integration")
+        print("Usage: python shield_local.py init|gateway-init|migrate|run|run-mock|integration|gateway-tests")

@@ -62,7 +62,7 @@ def engine():
 def check_database():
     try:
         with engine().connect() as conn:
-            if conn.execute(text("SELECT version_num FROM alembic_version")).scalar() != "0001":
+            if conn.execute(text("SELECT version_num FROM alembic_version")).scalar() not in ("0001", "0002"):
                 raise StorageError("Database migrations are required.")
     except SQLAlchemyError:
         raise StorageError("Scan storage is unavailable.") from None

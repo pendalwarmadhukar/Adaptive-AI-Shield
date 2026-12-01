@@ -279,7 +279,11 @@ def create_server():
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
+    import gateway_api
+    import gateway_console
     install_auth_routes(server)
+    gateway_api.install(server)
+    gateway_console.install(server)
     return gr.mount_gradio_app(server, build_app().queue(max_size=32), path="/",
                               theme=THEME, css=CSS, mcp_server=False,
                               max_file_size="1mb", show_error=False, run_history=False, enable_monitoring=False)

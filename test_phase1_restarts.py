@@ -37,7 +37,7 @@ def main():
     base = f"http://127.0.0.1:{port}"
     process = None
     token = None
-    server_log = open("phase1-restart-app.log", "w", encoding="utf-8")
+    server_log = open(os.environ.get("SHIELD_RESTART_LOG", "phase1-restart-app.log"), "w", encoding="utf-8")
     def start():
         nonlocal process
         process = subprocess.Popen([sys.executable, "-m", "uvicorn", "app:create_server", "--factory",

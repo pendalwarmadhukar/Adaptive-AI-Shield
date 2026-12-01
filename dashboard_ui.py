@@ -24,6 +24,7 @@ NAV_SECTIONS = [
     ("Scan History", "history"),
     ("Model Connection", "connection"),
     ("Security Settings", "settings"),
+    ("Security Gateway", "gateway"),
 ]
 
 _POLICY_NOTE = "Advisory verdict only — not downstream enforcement. No prompt or recommended action is executed."
@@ -493,14 +494,19 @@ def build_dashboard(core):
 - Failures never silently return `ALLOW` (default to `REVIEW`, or `BLOCK` if local rules match)
 - `AI_ACCESS_PASSWORD` and `ADAPTION_API_KEY` are never exposed to the frontend, logs, or exports
 
-**In-Memory Counter Notice:**
-- Session tokens and rate-limit counters are stored **only in process memory** on a single Uvicorn worker.
-- Restarting, redeploying, or sleeping on Render free hosting **resets all counters and revokes active sessions**. These limits are a per-process safeguard, **not a durable billing cap**.
+**State Persistence:**
+{"V2 uses PostgreSQL metadata history and authenticated Redis sessions/quotas. State survives application and database-container restarts within session TTLs." if core.storage.enabled() else "Legacy memory mode uses process-local sessions and quotas; restarting resets these counters and revokes sessions."}
+
+**External Application Protection:** The Security Gateway section enforces ALLOW / REVIEW / BLOCK for applications using `/api/v1/gateway/chat`. Existing scanner results remain advisory.
 """)
+
+                with gr.Column(visible=False, elem_id="sec-gateway") as sec_gateway:
+                    gr.Markdown("### Automatic Security Gateway\nEnforcement for external applications. The existing scanner modes remain advisory. [Open management console](/gateway/console) · [API documentation](/docs)")
+                    gr.HTML('<iframe src="/gateway/console" title="Security Gateway management" style="width:100%;height:1100px;border:0;border-radius:12px"></iframe>')
 
         gr.HTML('<div class="bottom-note">ADAPTIVE AI SHIELD <span>Untrusted inputs · Explicit decisions · Fail-closed policy</span></div>')
 
-        sections = [sec_overview, sec_scanner, sec_batch, sec_analytics, sec_history, sec_connection, sec_settings]
+        sections = [sec_overview, sec_scanner, sec_batch, sec_analytics, sec_history, sec_connection, sec_settings, sec_gateway]
         section_names = [label for label, _ in NAV_SECTIONS]
 
         def switch_section(choice):

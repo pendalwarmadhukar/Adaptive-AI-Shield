@@ -8,6 +8,9 @@ from urllib.parse import urlsplit
 def main():
     paths = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"], text=True).splitlines()
     known = []
+    admin_secret = Path(".shield-secrets/gateway_admin_key")
+    if admin_secret.exists():
+        known.append(admin_secret.read_text().strip())
     if Path(".env").exists():
         for line in Path(".env").read_text().splitlines():
             if "=" in line and not line.startswith("#"):

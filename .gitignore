@@ -23,4 +23,6 @@ __pycache__/
 htmlcov/
 shield-history.*
 .shield-secrets/
+.shield-secrets/
 phase1-evidence/
+.gateway-local-processes.json
