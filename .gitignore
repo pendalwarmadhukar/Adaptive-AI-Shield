@@ -22,3 +22,5 @@ __pycache__/
 .coverage
 htmlcov/
 shield-history.*
+.shield-secrets/
+phase1-evidence/

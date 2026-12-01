@@ -12,6 +12,17 @@ short_description: Enterprise AI prompt security platform with Demo, Real AI, an
 
 # Adaptive AI Shield
 
+## v2.0 Phase 1 — local PostgreSQL and Redis
+
+On `v2-development`, Phase 1 adds metadata-only PostgreSQL scan history,
+Alembic migrations, and Redis-backed sessions and atomic AI quotas. Dedicated
+services bind to `127.0.0.1:5433` and `127.0.0.1:6380`.
+
+See [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) for setup, privacy,
+history recovery and operating limits, and [PHASE1_TEST_REPORT.md](PHASE1_TEST_REPORT.md)
+for measured test results. Use `python shield_local.py run` to load the local v2
+configuration. No live inference is needed for setup or the database tests.
+
 **Enterprise AI Prompt Security & Threat Classification Platform**
 
 - **Live Production App**: https://adaptive-ai-shield.onrender.com

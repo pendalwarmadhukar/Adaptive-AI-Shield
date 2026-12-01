@@ -3,3 +3,7 @@ adaption==0.16.0
 # CPU host; inference is remote. No PyTorch, CUDA, or local model weights.
 fastapi>=0.115.2,<1.0
 uvicorn>=0.14.0
+sqlalchemy>=2.0,<3.0
+alembic>=1.13,<2.0
+psycopg[binary]>=3.1,<4.0
+redis>=5.0,<6.0

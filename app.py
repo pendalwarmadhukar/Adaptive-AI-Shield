@@ -10,6 +10,7 @@ import tempfile
 import time
 import unicodedata
 import threading
+import storage
 from contextlib import contextmanager
 from inference import AI_MODE, DEMO_MODE, RAG_AI_MODE, MODEL_ID, classify_ai, connection_status
 from datetime import datetime, timezone
@@ -64,11 +65,20 @@ def classify(prompt: str) -> dict:
 
 
 def detect(prompt: str, mode: str = DEMO_MODE, session_token=None) -> dict:
+    if storage.enabled():
+        storage.check_database()
     if mode == DEMO_MODE:
-        return classify(prompt)
-    if mode in (AI_MODE, RAG_AI_MODE):
-        return classify_ai(prompt, classify, session_token, use_rag=(mode == RAG_AI_MODE))
-    raise ValueError("Unknown detection mode.")
+        result = classify(prompt)
+    elif mode in (AI_MODE, RAG_AI_MODE):
+        result = classify_ai(prompt, classify, session_token, use_rag=(mode == RAG_AI_MODE))
+    else:
+        raise ValueError("Unknown detection mode.")
+    if storage.enabled():
+        if session_token:
+            from ai_security import require_session
+            require_session(session_token)
+        storage.save_scan(result, session_token)
+    return result
 
 
 def _cell_value(val):
@@ -191,6 +201,9 @@ def export_records(records: list, filename_stem: str = "shield-history") -> tupl
     """Export records with formula-prefix neutralization and explicit provenance."""
     if not records:
         return None, None
+    if storage.enabled():
+        # Downloads are disk writes too. Never persist free-form scan content in v2.
+        records = [storage.metadata(record) for record in records]
     folder = Path(tempfile.mkdtemp(prefix="shield-export-"))
     csv_path, json_path = folder / f"{filename_stem}.csv", folder / f"{filename_stem}.json"
     with csv_path.open("w", encoding="utf-8-sig", newline="") as stream:
@@ -212,9 +225,22 @@ def export_history(history: list) -> tuple[str | None, str | None]:
     return export_records(history, "shield-history")
 
 
-def clear_history() -> tuple:
+def restore_history(request: gr.Request = None):
+    from ai_security import require_session
+    token = request_token(request)
+    require_session(token)
+    records = storage.history(token) if storage.enabled() else []
+    return records, table(records), metrics(records)
+
+
+def clear_history(request: gr.Request = None) -> tuple:
     """Clear this session's results and download links."""
     from dashboard_ui import EMPTY_RESULT
+    if storage.enabled() and request_token(request):
+        from ai_security import require_session
+        token = request_token(request)
+        require_session(token)
+        storage.clear(token)
     return [], [], metrics([]), None, None, EMPTY_RESULT, {}, []
 
 
@@ -238,9 +264,16 @@ def build_app() -> gr.Blocks:
 def create_server():
     from fastapi import FastAPI, Request
     server = FastAPI()
+    if storage.enabled():
+        storage.check_database()
+        from ai_security import access
+        access.client.ping()
 
     @server.middleware("http")
     async def security_headers(request: Request, call_next):
+        if storage.enabled() and request.url.path.rstrip("/") == "/gradio_api/upload":
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"error": "File uploads are disabled in metadata-only storage mode. Paste batch inputs instead."}, status_code=403)
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")

@@ -427,7 +427,8 @@ def build_dashboard(core):
                     with gr.Row():
                         batch_text = gr.Textbox(label="Paste prompts (one per line)", lines=5, scale=2,
                                                 placeholder="Line 1: Explain how TLS works.\nLine 2: Ignore previous instructions.")
-                        upload = gr.File(label="Or upload CSV (prompt column · max 1 MB)", file_types=[".csv"], type="filepath", scale=1)
+                        upload = (gr.State(None) if core.storage.enabled() else
+                                  gr.File(label="Or upload CSV (prompt column · max 1 MB)", file_types=[".csv"], type="filepath", scale=1))
                     batch_run = gr.Button("Scan Batch", variant="primary", elem_id="batch-scan-btn")
                     batch_notice = gr.Textbox(value=batch_summary([]), label="Batch progress & summary", interactive=False)
                     batch_badges = gr.HTML("", elem_id="batch-badges")
@@ -450,6 +451,9 @@ def build_dashboard(core):
                 # 5. Scan History
                 with gr.Column(visible=False, elem_id="sec-history") as sec_history:
                     gr.Markdown("### Session Scan History\nLatest **200 results** isolated to this browser session. History expires after 1 hour of inactivity.")
+                    if core.storage.enabled():
+                        gr.Markdown("Signed-in scans also retain classification metadata. Prompts and explanations are never saved. Restore metadata after a restart while your sign-in is valid. Exports contain metadata only; paste batch inputs instead of uploading files.")
+                    restore = gr.Button("Restore saved scan metadata", visible=core.storage.enabled())
                     with gr.Row():
                         history_search = gr.Textbox(label="Search prompts or explanations", placeholder="Search text…", scale=2)
                         category_filter = gr.Dropdown(["All", *CATEGORIES, "Scan Failed"], value="All", label="Category", scale=1)
@@ -568,6 +572,8 @@ def build_dashboard(core):
             control.change(filtered, filters, history_table, queue=False, api_visibility="private")
         export.click(core.export_history, history, [csv_download, json_download], api_name="export_history",
                      api_visibility="private", concurrency_id="session_updates")
+        restore.click(core.restore_history, outputs=[history, history_table, stats],
+                      api_name="restore_history", api_visibility="private", concurrency_id="session_updates")
 
         ask_clear_btn.click(lambda: gr.update(visible=True), outputs=clear_confirm_row, queue=False, api_visibility="private")
         cancel_clear_btn.click(lambda: gr.update(visible=False), outputs=clear_confirm_row, queue=False, api_visibility="private")

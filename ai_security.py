@@ -139,7 +139,12 @@ class AccessController:
                     "expires_in": max(0, int(session["expires"]-now))}
 
 
-access = AccessController()
+import storage
+if storage.enabled():
+    from redis_security import RedisAccessController
+    access = RedisAccessController()
+else:
+    access = AccessController()
 
 
 def require_session(token):
@@ -166,6 +171,32 @@ def install_auth_routes(server):
     def same_origin(request):
         origin = request.headers.get("origin")
         return not origin or urlsplit(origin).netloc == request.headers.get("host")
+
+    @server.get("/ai/history")
+    async def persistent_history(request: Request):
+        try:
+            token = request.cookies.get(COOKIE_NAME)
+            access.require_session(token)
+            if not storage.enabled():
+                return JSONResponse({"records": [], "persistent": False})
+            return JSONResponse({"records": storage.history(token), "persistent": True},
+                                headers={"Cache-Control": "no-store"})
+        except (AccessError, storage.StorageError):
+            return JSONResponse({"error": "History unavailable or access denied."}, status_code=403,
+                                headers={"Cache-Control": "no-store"})
+
+    @server.delete("/ai/history")
+    async def delete_persistent_history(request: Request):
+        if not same_origin(request):
+            return JSONResponse({"error": "Invalid origin."}, status_code=403)
+        try:
+            token = request.cookies.get(COOKIE_NAME)
+            access.require_session(token)
+            if storage.enabled():
+                storage.clear(token)
+            return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+        except (AccessError, storage.StorageError):
+            return JSONResponse({"error": "History unavailable or access denied."}, status_code=403)
 
     @server.get("/ai/status")
     async def status(request: Request):
@@ -226,7 +257,11 @@ def install_auth_routes(server):
     async def logout(request: Request):
         if not same_origin(request):
             return HTMLResponse("Invalid sign-out origin.", status_code=403)
-        access.logout(request.cookies.get(COOKIE_NAME))
+        try:
+            access.logout(request.cookies.get(COOKIE_NAME))
+        except AccessError:
+            return JSONResponse({"ok": False, "message": "Security storage is unavailable; sign-out was not completed."},
+                                status_code=503, headers={"Cache-Control": "no-store"})
         response = (JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
                     if "application/json" in request.headers.get("accept", "") else
                     RedirectResponse("/", status_code=303, headers={"Cache-Control": "no-store"}))
